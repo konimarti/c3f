@@ -150,6 +150,19 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
+      # GitHub's own "Source code" archives leave the submodules (lib/lexer.c3l) empty, so they do
+      # not build: attach a source archive that has them
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          submodules: recursive
+      - name: Source archive with the submodules
+        run: |
+          name="c3f-${GITHUB_REF_NAME#v}"
+          cd source
+          git ls-files --recurse-submodules | LC_ALL=C sort > ../files.txt
+          tar -czf "../$name-source.tar.gz" --transform "s,^,$name/,S" --owner=0 --group=0 --numeric-owner \
+            --mtime="@$(git log -1 --format=%ct)" --no-recursion -T ../files.txt
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
