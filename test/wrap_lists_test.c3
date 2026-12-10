@@ -284,3 +284,18 @@ fn void damaged_regions_are_kept_with_wrapped_headers() @test
 		}
 	}
 }
+
+<*
+ A list with a trailing comma inside a list on one line has no layout at all. The solver must
+ not read anything from such a dead end: it once did, and what it made of a statement then
+ depended on what had been wrapped before it.
+*>
+fn void a_statement_wraps_the_same_after_another() @test
+{
+	String before = "fn void f4()\n{\n\tx = g(x[a.b(1, CONSTANT_NAME).c(CONSTANT_NAME)] ? f(g(CONSTANT_NAME)(x.y), f(1, \"text here\", x.y, bb), bb ? x.y : a, f(x.y, CONSTANT_NAME, a, a, very_long_identifier_name_here)) : (a) ? g(CONSTANT_NAME)(a) : { value_name, 1, very_long_identifier_name_here })(f(((bb)), g({ x.y, 1 })(a < CONSTANT_NAME), f((1), CONSTANT_NAME, a)));\n}\n";
+	String statement = "fn void f6()\n{\n\tint a = a.b((a.b({ g(a)(CONSTANT_NAME), { value_name, a, \"text here\", very_long_identifier_name_here, CONSTANT_NAME }, }, { .field = f(very_long_identifier_name_here, \"text here\", CONSTANT_NAME), .other = { .field = very_long_identifier_name_here, .other = a } }).c({ (CONSTANT_NAME), a || \"text here\", g(1)(bb), x[bb] }, g({ .field = bb, .other = \"text here\" })(g(bb)(a)))), ({ .field = f({ bb, CONSTANT_NAME, value_name, a, \"text here\" }, { bb }, 1, 1, bb,), .other = x.y })).c(a), b = 2;\n}\n";
+	String[] settings = { "c3f_line_breaks", "reflow", "max_line_length", "30", "c3f_wrap_lists", "one_per_line", "c3f_continuation", "align" };
+	String alone = settled(statement, settings);
+	String after = settled(before.tconcat("\n").tconcat(statement), settings);
+	assert(after.ends_with(alone), "alone:\n%s\nafter another:\n%s", alone, after);
+}

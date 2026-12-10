@@ -12,7 +12,8 @@ import c3::lexer, std::collections::list, std::collections::map;
 // The cost of a layout is the sum of: a price per character past the soft margin, a higher one
 // per character past the hard margin, and a price per line break. Because columns are integers,
 // the optimal cost of each piece as a function of its start column is kept as a table over the
-// columns 0..W (a piecewise-linear function sampled at every column).
+// columns 0..W (a piecewise-linear function sampled at every column). A column of a table is
+// computed when it is first asked for: most are never reached.
 //
 // A wrapped line is indented one level deeper than the line its innermost open bracket is on
 // (see depths()), so the tables also depend on the depth of the line a piece starts on.
@@ -44,13 +45,37 @@ struct Seq @local
 
 enum Layout : char @local { INLINE, HANG, STACK }
 
-<* Optimal cost of laying out a piece from column c (0..W), and where it ends. *>
-struct Table @local
+<* Optimal cost of laying out a piece from one start column, and where it ends. *>
+struct Cell @local
 {
-	float[] cost;
-	uint[]  end;      // the column it ends at
-	ushort[] depth;   // the depth of the line it ends on
-	char[]  pick;     // sequence step: bit 0 = break before the next element, bits 1-2 = this span's layout
+	float  cost;
+	uint   end;      // the column it ends at
+	ushort depth;    // the depth of the line it ends on
+	char   pick;     // sequence step: bit 0 = break before the next element, bits 1-2 = this span's layout; KNOWN
+}
+
+// set in Cell.pick once the cell is computed
+const char KNOWN @local = 0x80;
+
+<* A step of the solver (see step_key): its cells by start column, and what is the same for all of them. *>
+struct Step @local
+{
+	Cell[]   cells;
+	sz       seq, open, j, cur;
+	Layout   l;
+	Elem     el;
+	int      first_layout, last_layout, no_layout;   // the layouts of a span that are tried
+	bool     more;          // an element follows
+	bool     can_stay, can_break;
+	sz       gap;           // the width between this element and the next
+	sz       tail;          // a span's tail
+	bool     broken_known;  // what follows after a break, the same for every column
+	float    broken;
+	sz       broken_end, broken_depth;
+	Step*[3] lay;           // a span's steps under each layout, once needed
+	Step*[4] stay;          // the step after j on the line, for the depths seen so far
+	sz[4]    stay_depth;
+	sz       stays;
 }
 
 struct Wrap @local
@@ -66,11 +91,12 @@ struct Wrap @local
 	float       c0, c1, cb;
 	sz          m0, m1;
 	sz          top;     // the statement's own sequence
-	// the solver's steps, filled on demand (see step_key)
-	HashMap{ulong, Table} steps;
+	// the solver's steps, made on demand (see step_key)
+	HashMap{ulong, Step*} steps;
 	sz          cells;   // table cells made so far
 	bool        overflow;   // more than MAX_CELLS: the statement is filled instead
-	Table       none;    // what step() gives after an overflow
+	bool        eager;   // it could overflow: every column of a step is computed when the step is made
+	Step*       none;    // what step() gives after an overflow
 }
 
 fn sz rank(TokenType t) @local
@@ -403,23 +429,32 @@ fn float Wrap.text_cost(&self, sz c, sz width)
 	return cost;
 }
 
-<* Value of a table at any column (past W the line only gets longer). *>
-fn float Wrap.at(&self, Table* t, sz c, sz* end, sz* depth)
+<* Value of a step at any column (past W the line only gets longer). *>
+fn float Wrap.at(&self, Step* t, sz c, sz* end, sz* depth)
 {
 	sz k = min(c, self.w);
-	*end = (sz)t.end[k] + (c - k);
-	*depth = (sz)t.depth[k];
-	return t.cost[k] + (self.c0 + self.c1) * (float)(c - k);
+	Cell* cell = self.cell(t, k);
+	*end = (sz)cell.end + (c - k);
+	*depth = (sz)cell.depth;
+	return cell.cost + (self.c0 + self.c1) * (float)(c - k);
 }
 
-fn Table Wrap.new_table(&self)
+<* Column k (0..W) of a step, computed if it is not yet. *>
+fn Cell* Wrap.cell(&self, Step* t, sz k) @inline
+{
+	Cell* cell = &t.cells[k];
+	if (!(cell.pick & KNOWN)) self.fill(t, k);
+	return cell;
+}
+
+fn Cell[] Wrap.new_cells(&self)
 {
 	self.cells += self.w + 1;
 	if (self.cells > MAX_CELLS) self.overflow = true;
 	// c3vet:ignore[temp-escapes-struct]
-	Table t = { mem::talloc_array(float, self.w + 1), mem::talloc_array(uint, self.w + 1), mem::talloc_array(ushort, self.w + 1), mem::talloc_array(char, self.w + 1) };
-	t.pick[..] = 0;
-	return t;
+	Cell[] cells = mem::talloc_array(Cell, self.w + 1);
+	foreach (&x : cells) x.pick = 0;
+	return cells;
 }
 
 <* Is the point before element j of seq allowed / forced under a layout? *>
@@ -462,7 +497,7 @@ const sz MAX_DEPTH = 1023;
  the line or breaks before j + 1; a span is tried in each layout with each continuation (the
  choice of a layout sees the rest of the line).
 *>
-fn Table Wrap.step(&self, sz seq, Layout l, sz open, sz j, sz cur)
+fn Step* Wrap.step(&self, sz seq, Layout l, sz open, sz j, sz cur)
 {
 	ulong key = step_key(seq, l, open, j, cur);
 	if (try t = self.steps.get(key)) return t;
@@ -470,102 +505,111 @@ fn Table Wrap.step(&self, sz seq, Layout l, sz open, sz j, sz cur)
 	Seq* q = &self.seqs[seq];
 	sz n = q.elems.len();
 	Elem el = self.elems[q.elems[j]];
-	Table t = self.new_table();
-	int first_layout = el.kind == SPAN && self.seqs[el.seq].magic ? 2 : 0;
-	// the lists inside a list that is on one line are on one line (a list one item per line has its own lines)
-	int last_layout = el.kind == SPAN ? (l == INLINE && q.listed ? 0 : 2) : 0;
-	int no_layout = el.kind == SPAN && self.seqs[el.seq].listed ? Layout.HANG.ordinal : -1;   // a list is on one line or one item per line
 	bool more = j + 1 < n;
-	// what follows: after a break (the same for every column), or on the line (by the depth it is at)
-	bool can_break = more && self.allowed(q, j + 1, l);
-	bool can_stay = more && !self.forced(q, j + 1, l);
-	sz break_to = can_break ? self.break_depth(seq, j + 1, open) : 0;
-	Table after_break = can_break ? self.step(seq, l, open, j + 1, break_to) : self.none;
-	float break_cost = can_break ? self.cb * q.mults[j + 1] : 0;
-	sz gap = more ? self.join_w[self.elems[q.elems[j + 1]].first - self.first] : 0;
-	Table[3] lay;       // a span's tables under each layout
-	if (el.kind == SPAN) for (int k = first_layout; k <= last_layout; k++) if (k != no_layout) lay[k] = self.step(el.seq, (Layout)k, cur, 0, cur);
-	sz tail = el.kind == SPAN ? self.seqs[el.seq].tail : 0;
-	Table[4] stay;      // the step after j on the line, for the depths seen so far
-	sz[4] stay_depth;
-	sz stays;
-	for (sz c = 0; c <= self.w; c++)
+	Step* t = mem::tnew(Step);
+	*t = {
+		.cells = self.new_cells(), .seq = seq, .open = open, .j = j, .cur = cur, .l = l, .el = el,
+		.first_layout = el.kind == SPAN && self.seqs[el.seq].magic ? 2 : 0,
+		// the lists inside a list that is on one line are on one line (a list one item per line has its own lines)
+		.last_layout = el.kind == SPAN ? (l == INLINE && q.listed ? 0 : 2) : 0,
+		.no_layout = el.kind == SPAN && self.seqs[el.seq].listed ? Layout.HANG.ordinal : -1,   // a list is on one line or one item per line
+		.more = more,
+		.can_break = more && self.allowed(q, j + 1, l),
+		.can_stay = more && !self.forced(q, j + 1, l),
+		.gap = more ? self.join_w[self.elems[q.elems[j + 1]].first - self.first] : 0,
+		.tail = el.kind == SPAN ? self.seqs[el.seq].tail : 0,
+	};
+	if (self.eager)
 	{
-		t.cost[c] = float::inf;
-		for (int k = first_layout; k <= last_layout; k++)
-		{
-			if (k == no_layout) continue;
-			sz end;
-			sz depth = cur;
-			float cost;
-			if (el.kind == SPAN)
-			{
-				// without the text after it: that is laid out here
-				cost = self.at(&lay[k], c, &end, &depth);
-				if (tail) cost -= self.text_cost(end, tail);
-			}
-			else
-			{
-				end = c + el.width;
-				cost = self.text_cost(c, el.width);
-			}
-			sz rest_end = end;
-			sz rest_depth = depth;
-			char brk;
-			if (more)
-			{
-				float best = float::inf;
-				if (can_stay)
-				{
-					sz x = 0;
-					while (x < stays && stay_depth[x] != depth) x++;
-					Table next = x < stays ? stay[x] : self.step(seq, l, open, j + 1, depth);
-					if (x == stays && stays < 4)
-					{
-						stay[stays] = next;
-						stay_depth[stays++] = depth;
-					}
-					best = self.at(&next, end + gap, &rest_end, &rest_depth);
-				}
-				if (can_break)
-				{
-					sz e2;
-					sz d2;
-					float broken = break_cost + self.at(&after_break, self.column_at(break_to), &e2, &d2);
-					if (broken < best)
-					{
-						best = broken;
-						rest_end = e2;
-						rest_depth = d2;
-						brk = 1;
-					}
-				}
-				cost += best;
-			}
-			else if (q.tail)
-			{
-				// the text glued to the end of the span counts in the choice (span_at takes it off again)
-				cost += self.text_cost(end, q.tail);
-			}
-			if (cost < t.cost[c])
-			{
-				t.cost[c] = cost;
-				t.end[c] = (uint)rest_end;
-				t.depth[c] = (ushort)min(rest_depth, MAX_DEPTH);
-				t.pick[c] = brk | (char)(k << 1);
-			}
-		}
+		for (sz c = 0; c <= self.w; c++) self.fill(t, c);
+		if (self.overflow) return self.none;
 	}
-	if (self.overflow) return self.none;
 	self.steps.set(key, t);
 	return t;
+}
+
+<* Compute column c of a step. *>
+fn void Wrap.fill(&self, Step* t, sz c)
+{
+	Elem el = t.el;
+	// what follows after a break: the same for every column
+	if (t.can_break && !t.broken_known)
+	{
+		sz break_to = self.break_depth(t.seq, t.j + 1, t.open);
+		float break_cost = self.cb * self.seqs[t.seq].mults[t.j + 1];
+		Step* after = self.step(t.seq, t.l, t.open, t.j + 1, break_to);
+		t.broken = break_cost + self.at(after, self.column_at(break_to), &t.broken_end, &t.broken_depth);
+		t.broken_known = true;
+	}
+	if (el.kind == SPAN)
+	{
+		for (int k = t.first_layout; k <= t.last_layout; k++)
+		{
+			if (k != t.no_layout && !t.lay[k]) t.lay[k] = self.step(el.seq, (Layout)k, t.cur, 0, t.cur);
+		}
+	}
+	Cell r = { .cost = float::inf, .pick = KNOWN };
+	for (int k = t.first_layout; k <= t.last_layout; k++)
+	{
+		if (k == t.no_layout) continue;
+		sz end;
+		sz depth = t.cur;
+		float cost;
+		if (el.kind == SPAN)
+		{
+			// without the text after it: that is laid out here
+			cost = self.at(t.lay[k], c, &end, &depth);
+			if (t.tail) cost -= self.text_cost(end, t.tail);
+		}
+		else
+		{
+			end = c + el.width;
+			cost = self.text_cost(c, el.width);
+		}
+		sz rest_end = end;
+		sz rest_depth = depth;
+		char brk;
+		if (t.more)
+		{
+			float best = float::inf;
+			if (t.can_stay) best = self.at(self.next_step(t, depth), end + t.gap, &rest_end, &rest_depth);
+			if (t.can_break && t.broken < best)
+			{
+				best = t.broken;
+				rest_end = t.broken_end;
+				rest_depth = t.broken_depth;
+				brk = 1;
+			}
+			cost += best;
+		}
+		else if (self.seqs[t.seq].tail)
+		{
+			// the text glued to the end of the span counts in the choice (span_at takes it off again)
+			cost += self.text_cost(end, self.seqs[t.seq].tail);
+		}
+		if (cost < r.cost) r = { cost, (uint)rest_end, (ushort)min(rest_depth, MAX_DEPTH), KNOWN | brk | (char)(k << 1) };
+	}
+	t.cells[c] = r;
+}
+
+<* The step after t's element when that stays on its line, which is then at `depth`. *>
+fn Step* Wrap.next_step(&self, Step* t, sz depth)
+{
+	for (sz x = 0; x < t.stays; x++) if (t.stay_depth[x] == depth) return t.stay[x];
+	Step* next = self.step(t.seq, t.l, t.open, t.j + 1, depth);
+	if (t.stays < 4)
+	{
+		t.stay[t.stays] = next;
+		t.stay_depth[t.stays++] = depth;
+	}
+	return next;
 }
 
 <* A span laid out from column c on a line of depth `cur`: its cost, without the text after it (the parent lays that out). *>
 fn float Wrap.span_at(&self, sz seq, Layout l, sz cur, sz c, sz* end, sz* depth)
 {
-	Table t = self.step(seq, l, cur, 0, cur);
-	float cost = self.at(&t, c, end, depth);
+	Step* t = self.step(seq, l, cur, 0, cur);
+	float cost = self.at(t, c, end, depth);
 	return self.seqs[seq].tail ? cost - self.text_cost(*end, self.seqs[seq].tail) : cost;
 }
 
@@ -578,13 +622,13 @@ fn void Wrap.read(&self, sz seq, Layout l, sz open, sz c, List{bool}* breaks)
 	for (sz i = 0; i < n; i++)
 	{
 		Elem* el = &self.elems[q.elems[i]];
-		Table t = self.step(seq, l, open, i, cur);
-		char pick = t.pick[min(c, self.w)];
+		Step* t = self.step(seq, l, open, i, cur);
+		char pick = self.cell(t, min(c, self.w)).pick;
 		sz end;
 		sz depth = cur;
 		if (el.kind == SPAN)
 		{
-			Layout sl = self.seqs[el.seq].magic ? Layout.STACK : (Layout)(pick >> 1);
+			Layout sl = self.seqs[el.seq].magic ? Layout.STACK : (Layout)((pick >> 1) & 3);
 			self.read(el.seq, sl, cur, c, breaks);
 			(void)self.span_at(el.seq, sl, cur, c, &end, &depth);
 		}
@@ -726,8 +770,27 @@ fn void Wrap.init(&self, Fmt* f, sz a, sz b)
 	self.top = self.build(a, b, 0);
 	self.set_tails(self.top, 0);
 	self.steps.tinit();
-	self.none = self.new_table();
-	foreach (&x : self.none.cost) *x = float::inf;
+	self.none = mem::tnew(Step);
+	*self.none = { .cells = self.new_cells() };
+	foreach (&x : self.none.cells) *x = { .cost = float::inf, .pick = KNOWN };
+}
+
+<*
+ Could the steps take more than MAX_CELLS? A step is a sequence element under one of three layouts,
+ at an opener depth and a line depth, and each level of brackets adds at most two to a depth.
+*>
+fn bool Wrap.may_overflow(&self)
+{
+	sz elements;
+	sz nesting;
+	foreach (&q : self.seqs)
+	{
+		elements += q.elems.len();
+		nesting = max(nesting, q.depth);
+	}
+	sz depths = 2 * nesting + 2;
+	if (depths > MAX_DEPTH) return true;
+	return elements * 3 * depths * depths > MAX_CELLS / (self.w + 1) - 1;
 }
 
 <* Choose the line breaks: the optimal layout, or filled lines if the tables would be too big. *>
@@ -746,6 +809,8 @@ fn void Wrap.solve_statement(&self, List{bool}* breaks)
 			foreach (k : known) (*breaks)[k] = true;
 			return;
 		}
+		self.eager = self.may_overflow();
+		// (eager: this makes every step, and so finds an overflow before anything is read)
 		(void)self.step(self.top, INLINE, 0, 0, 0);
 		List{uint} at;
 		at.tinit();
