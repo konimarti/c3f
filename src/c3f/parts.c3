@@ -72,9 +72,29 @@ fn void Fmt.split_parts(&self, String output, List{Cut}* cuts, List{Part}* parts
 		if (!first) part.gap = output[(*cuts)[n - 1].end:from - (*cuts)[n - 1].end];
 		// (a byte order mark is not in s.text: such a first part counts as changed)
 		part.dirty = (first && s.bom) || part.text != s.text[src_from:src_to - src_from];
-		foreach (k : self.wrapped_at) if (k >= a && k < b) part.wraps = true;
 		parts.push(part);
 	}
+	foreach (k : self.wrapped_at) (*parts)[part_of(cuts, k)].wraps = true;
+}
+
+<* The number of the part that holds token k: how many cuts are at or before it. *>
+fn sz part_of(List{Cut}* cuts, sz k) @local
+{
+	sz low;
+	sz high = cuts.len();
+	while (low < high)
+	{
+		sz mid = (low + high) / 2;
+		if ((*cuts)[mid].tok <= k)
+		{
+			low = mid + 1;
+		}
+		else
+		{
+			high = mid;
+		}
+	}
+	return low;
 }
 
 fn String join_parts(List{Part}* parts)

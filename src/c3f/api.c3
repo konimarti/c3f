@@ -75,9 +75,10 @@ fn String format_pass(FormatResult* r, Allocator a, String input, Config* settle
 	// (if the first pass wrapped nothing, the text is formatted as without wrapping: one run is enough)
 	if (wraps && (memo.wrapped || text != first))
 	{
-		// the whole text as one part: when it cannot be cut, when braces were added, and when places are
-		// kept as written (a later pass does not keep them: it has to see the whole file)
-		bool whole = parts.len() == 0 || text != first || r.fallback;
+		// the whole text as one part: when it cannot be cut, when braces were added, when places are
+		// kept as written (a later pass does not keep them: it has to see the whole file), and when there
+		// is little to skip (formatting many parts costs more than formatting them as one)
+		bool whole = parts.len() == 0 || text != first || r.fallback || mostly_dirty(&parts);
 		if (whole)
 		{
 			parts.clear();
@@ -97,6 +98,19 @@ fn String format_pass(FormatResult* r, Allocator a, String input, Config* settle
 		}
 	}
 	return text;
+}
+
+<* Did the pass change nearly all of the text (more than 7/8)? *>
+fn bool mostly_dirty(List{Part}* parts) @local
+{
+	sz dirty;
+	sz all;
+	foreach (p : *parts)
+	{
+		all += p.text.len;
+		if (p.dirty) dirty += p.text.len;
+	}
+	return dirty > all - all / 8;
 }
 
 <*
