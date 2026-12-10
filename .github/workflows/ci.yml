@@ -61,8 +61,8 @@ jobs:
       - name: Format the C3 standard library
         run: |
           cp -r "$RUNNER_TEMP/c3/lib/std" "$RUNNER_TEMP/std"
-          build/c3f -w "$RUNNER_TEMP/std"
-          build/c3f --check "$RUNNER_TEMP/std"
+          build/c3f --verify -w "$RUNNER_TEMP/std"
+          build/c3f --verify --check "$RUNNER_TEMP/std"
 
       - name: Tag matches the version
         if: startsWith(github.ref, 'refs/tags/')
@@ -134,8 +134,8 @@ jobs:
       - name: Format
         run: |
           rm -f c3c/.editorconfig    # only the options under test
-          c3f -w ${{ matrix.args }} c3c/lib/std c3c/test/unit
-          c3f --check ${{ matrix.args }} c3c/lib/std c3c/test/unit
+          c3f --verify -w ${{ matrix.args }} c3c/lib/std c3c/test/unit
+          c3f --verify --check ${{ matrix.args }} c3c/lib/std c3c/test/unit
 
       - name: c3c's unit tests on the formatted code
         run: cd c3c/test && c3c compile-test unit -O1 -D SLOW_TESTS -D RUN_PROCESS_TESTS --stdlib ../lib/std
