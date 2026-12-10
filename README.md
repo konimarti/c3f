@@ -68,7 +68,7 @@ c3f c6a00a7, [c3fmt](https://github.com/lmichaudel/c3fmt) v0.3.6 (513a6e5) and
 ⁴ 21 are contract text, 12 one-line structs and blocks, 5 have a long comment or string.<br>
 ⁵ Differences that remain after removing all whitespace.<br>
 ⁶ An unclosed `(` in an `if`: c3fmt and c3ls leave the file as it is (exit status 1; from stdin,
-no output, and c3fmt crashes). c3f formats it and keeps the damaged part as written up to the next
+no output). c3f formats it and keeps the damaged part as written up to the next
 top-level declaration.
 
 To run the comparison yourself:
