@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""Compare c3f with c3fmt (github.com/lmichaudel/c3fmt) on a tree of C3 files.
+"""Compare c3f with c3fmt (github.com/lmichaudel/c3fmt) and the formatter of c3ls
+(github.com/c3lang/c3ls) on a tree of C3 files.
 
 Usage:
-    tools/bench.py --c3fmt PATH [--c3f build/c3f] [--corpus DIR] [--runs 5]
-                   [--unit DIR] [--keep DIR]
+    tools/bench.py [--c3fmt PATH] [--c3ls PATH] [--c3f build/c3f] [--corpus DIR]
+                   [--runs 5] [--unit DIR] [--keep DIR]
+
+At least one of --c3fmt and --c3ls is required.
 
 Example, with c3c's unit tests (test/unit of a c3c checkout) as an extra check:
-    tools/bench.py --c3fmt ../c3fmt/build/c3fmt --unit ../c3c/test/unit
+    tools/bench.py --c3fmt ../c3fmt/build/c3fmt --c3ls ../c3ls/build/c3ls --unit ../c3c/test/unit
 
 Each formatter, in its default settings, formats a fresh copy of the corpus in
 place (c3f also a second time with wrapping at 120 columns). The default corpus
 is the standard library of the c3c on PATH (`c3c --version`, "Installed
-directory" + lib/std). Build both tools with -O3 first.
+directory" + lib/std). Build all tools with -O3 first.
 
 Measured:
   time, memory   median wall time of --runs runs and the highest peak RSS
-                 (/usr/bin/time), each run on a fresh copy
+                 (/usr/bin/time), each run on a fresh copy. A time marked with
+                 † means the tool exited with a status other than 0; what it
+                 wrote to stderr (the files it reported) is printed
   lines changed  lines of the input that were changed or removed
   long lines     lines over 120 columns (tab = 4) before and after
   code changed   files whose text differs once all whitespace is removed
@@ -24,6 +29,8 @@ Measured:
   unit tests     with --unit DIR (c3c's test/unit): `c3c compile-test` against
                  each formatted copy (via --stdlib); the original is run first
   syntax error   formats a small file with an unclosed '(' via stdin
+  options        configurable options of each tool (not measured, see
+                 C3FMT_OPTIONS, C3LS_OPTIONS and c3f_options())
 """
 import argparse
 import os
@@ -36,6 +43,18 @@ import tempfile
 
 SYNTAX_ERROR = "module foo;\nfn void main()\n{\n  int x=1;\n  if (x>0 {\n    x+=2;\n  }\n}\n"
 WHITESPACE = re.compile(rb"\s+")
+# The keys in the table under "Available Options" in c3fmt's README (v0.3.6).
+C3FMT_OPTIONS = 13
+# The keys in the `.c3fmt` config file table in c3ls's README (1.4.15).
+C3LS_OPTIONS = 14
+
+
+def c3f_options():
+    """The entries of the `Key` enum: the .editorconfig keys c3f reads and its c3f_* keys."""
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "c3f", "config.c3")
+    with open(src, encoding="utf-8") as f:
+        body = re.search(r"^enum Key\b[^{]*\{(.*?)^\}", f.read(), re.M | re.S).group(1)
+    return len(re.findall(r'\{\s*"\w+"\s*\}', body))
 
 
 def c3_files(root):
@@ -79,7 +98,10 @@ def copy(src, dst):
 def timed(cmd, cwd):
     r = subprocess.run(["/usr/bin/time", "-f", "BENCH %e %M"] + cmd, cwd=cwd, capture_output=True, text=True)
     m = re.search(r"BENCH ([\d.]+) (\d+)", r.stderr)
-    return float(m.group(1)), int(m.group(2)), r.returncode
+    # what the tool itself wrote, without the lines of /usr/bin/time
+    err = [line for line in r.stderr.splitlines()
+           if not line.startswith(("BENCH ", "Command exited with", "Command terminated by"))]
+    return float(m.group(1)), int(m.group(2)), r.returncode, err
 
 
 def unit_tests(unit_dir, stdlib):
@@ -104,27 +126,40 @@ def default_corpus():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--c3f", default="build/c3f")
-    ap.add_argument("--c3fmt", required=True)
+    ap.add_argument("--c3fmt")
+    ap.add_argument("--c3ls")
     ap.add_argument("--corpus")
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--unit", help="c3c's test/unit directory")
     ap.add_argument("--keep", help="write the formatted copies here instead of a temporary directory")
     args = ap.parse_args()
+    if not (args.c3fmt or args.c3ls):
+        ap.error("pass --c3fmt, --c3ls or both")
 
-    c3f, c3fmt = os.path.abspath(args.c3f), os.path.abspath(args.c3fmt)
+    c3f = os.path.abspath(args.c3f)
     corpus = os.path.abspath(args.corpus or default_corpus())
     tools = {
         "c3f": [c3f, "--config", "/dev/null", "-w", "."],
         "c3f, 120 columns": [c3f, "--config", "/dev/null", "--set", "max_line_length=120",
                              "--set", "c3f_line_breaks=wrap", "-w", "."],
-        "c3fmt": [c3fmt, "--default", "--in-place", "."],
     }
     stdin_cmd = {
         "c3f": [c3f, "--config", "/dev/null", "-"],
         "c3f, 120 columns": [c3f, "--config", "/dev/null", "--set", "max_line_length=120",
                              "--set", "c3f_line_breaks=wrap", "-"],
-        "c3fmt": [c3fmt, "--default", "--stdin", "--stdout"],
     }
+    options = {"c3f": c3f_options()}
+    options["c3f, 120 columns"] = options["c3f"]
+    if args.c3fmt:
+        c3fmt = os.path.abspath(args.c3fmt)
+        tools["c3fmt"] = [c3fmt, "--default", "--in-place", "."]
+        stdin_cmd["c3fmt"] = [c3fmt, "--default", "--stdin", "--stdout"]
+        options["c3fmt"] = C3FMT_OPTIONS
+    if args.c3ls:
+        c3ls = os.path.abspath(args.c3ls)
+        tools["c3ls"] = [c3ls, "--format", "--default", "--in-place", "."]
+        stdin_cmd["c3ls"] = [c3ls, "--format", "--default", "--stdin", "--stdout"]
+        options["c3ls"] = C3LS_OPTIONS
     work = args.keep or tempfile.mkdtemp(prefix="c3f-bench-")
     os.makedirs(work, exist_ok=True)
     files = c3_files(corpus)
@@ -139,11 +174,13 @@ def main():
     results = {}
     for name, cmd in tools.items():
         out = os.path.join(work, name.replace(", ", "-").replace(" ", "-"))
-        times, mems, codes = [], [], []
+        times, mems, codes, errors = [], [], [], {}
         for _ in range(args.runs):
             copy(corpus, out)
-            t, m, rc = timed(cmd, out)
+            t, m, rc, stderr = timed(cmd, out)
             times.append(t), mems.append(m), codes.append(rc)
+            if rc != 0:
+                errors.update(dict.fromkeys(stderr))
         second, third = out + "-run2", out + "-run3"
         copy(out, second)
         subprocess.run(cmd, cwd=second, capture_output=True)
@@ -156,10 +193,12 @@ def main():
             syntax = f"no (crashes, signal {-err.returncode})"
         else:
             syntax = f"no (exit {err.returncode})"
+        failed = [c for c in codes if c != 0]
         r = {
-            "time": f"{statistics.median(times):.2f} s",
+            "time": f"{statistics.median(times):.2f} s" + (" †" if failed else ""),
             "memory": f"{max(mems) / 1024:.0f} MB",
-            "exit": max(codes),
+            "exit": failed[0] if failed else 0,
+            "options": options[name],
             "lines": lines_changed(corpus, out),
             "long": long_lines(out),
             "code": code_changed(corpus, out),
@@ -172,6 +211,8 @@ def main():
         results[name] = r
         print(f"{name}: {r['time']} (runs {times}), {r['memory']}, exit {r['exit']}, "
               f"code changed in {r['code']}, second run changes {r['second']}", file=sys.stderr)
+        for line in errors:
+            print(f"{name} stderr: {line}", file=sys.stderr)
 
     names = list(tools)
     table = [
@@ -183,6 +224,7 @@ def main():
         ("Files that change again on a second run", "second"),
         ("... and on a third run", "third"),
         ("Formats a file with a syntax error", "syntax"),
+        ("Configurable options", "options"),
     ]
     if args.unit:
         table.append(("c3c's unit tests pass afterwards", "unit"))
@@ -194,6 +236,9 @@ def main():
             v = results[n][key]
             cells.append(f"{len(v)}" if isinstance(v, list) else (f"{v:,}" if isinstance(v, int) else v))
         print(f"| {label} | " + " | ".join(cells) + " |")
+    failures = [f"{n}: {results[n]['exit']}" for n in names if results[n]["exit"]]
+    if failures:
+        print(f"\n† exit status other than 0 on the corpus ({', '.join(failures)})")
     if args.keep:
         print(f"\nformatted copies in {work}", file=sys.stderr)
     else:
