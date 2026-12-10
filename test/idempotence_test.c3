@@ -200,3 +200,21 @@ fn void a_second_run_changes_nothing() @test
 	}
 	assert(failures.len() == 0, "\n%s", failures.str_view());
 }
+
+// the room reserved for tokens and lines before lexing is a guess from the length of the file, and a long
+// comment is one token
+fn void a_long_comment_does_not_reserve_room_for_many_tokens() @test
+{
+	@pool()
+	{
+		DString d;
+		d.tinit();
+		d.append_string("/*");
+		for (int i = 0; i < 1024 * 1024; i++) d.append_char('x');
+		d.append_string("*/\nfn void f() {}\n");
+		c3f::Src s;
+		s.init(d.str_view());
+		assert(s.toks.capacity <= 65536, "room for %d tokens", s.toks.capacity);
+		assert(s.line_start.capacity <= 65536, "room for %d lines", s.line_start.capacity);
+	};
+}

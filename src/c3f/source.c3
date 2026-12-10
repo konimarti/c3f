@@ -102,9 +102,10 @@ fn void Src.init(&self, String text)
 	}
 	self.text = text;
 	// sized once instead of grown (growing copies them each time): a token and its gap are rarely
-	// under 5 bytes on average, a line rarely under 20
-	self.toks.reserve(text.len / 5 + 16);
-	self.line_start.reserve(text.len / 20 + 16);
+	// under 5 bytes on average, a line rarely under 20. The guess is capped, as a long comment is one token
+	// (a larger file grows them from there).
+	self.toks.reserve(min(text.len / 5 + 16, (sz)32768));
+	self.line_start.reserve(min(text.len / 20 + 16, (sz)8192));
 	self.line_start.push(0);
 	foreach (i, c : text)
 	{
