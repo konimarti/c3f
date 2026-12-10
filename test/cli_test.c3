@@ -92,6 +92,7 @@ fn void write_keeps_hard_links() @test
 		Config cfg = c3f::defaults();
 		cli::Options opt;
 		opt.mode = WRITE;
+		opt.verify = true;
 		assert(cli::run(&opt, path, src, &cfg) == cli::Status.OK);
 		String a = (String)file::load_temp(path)!!;
 		String b = (String)file::load_temp(other)!!;
@@ -114,6 +115,7 @@ fn void write_leaves_a_file_with_the_old_temporary_name_alone() @test
 	Config cfg = c3f::defaults();
 	cli::Options opt;
 	opt.mode = WRITE;
+	opt.verify = true;
 	assert(cli::run(&opt, path, src, &cfg) == cli::Status.OK);
 	assert((String)file::load_temp(old)!! == "somebody else's file");
 	assert(((String)file::load_temp(path)!!).contains("int a = 1;"));
@@ -133,6 +135,7 @@ fn void write_a_file_with_a_long_name() @test
 		Config cfg = c3f::defaults();
 		cli::Options opt;
 		opt.mode = WRITE;
+		opt.verify = true;
 		assert(cli::run(&opt, path, src, &cfg) == cli::Status.OK);
 		assert(((String)file::load_temp(path)!!).contains("int a = 1;"));
 	$endif
@@ -152,6 +155,7 @@ fn void write_a_long_name_with_a_backslash() @test
 		Config cfg = c3f::defaults();
 		cli::Options opt;
 		opt.mode = WRITE;
+		opt.verify = true;
 		assert(cli::run(&opt, path, src, &cfg) == cli::Status.OK);
 		assert(((String)file::load_temp(path)!!).contains("int a = 1;"));
 	$endif
