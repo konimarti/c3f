@@ -90,13 +90,13 @@ fn void Fmt.newlines(&self, DString* d, sz count, sz after)
 	}
 }
 
-<* Write the result; `texts` receives each token's text as written (for verification). *>
+<* Write the result; `texts`, unless null, receives each token's text as written (for verification). *>
 fn String Fmt.emit(&self, List{String}* texts)
 {
 	Src* s = self.src;
 	DString d;
 	d.tinit();
-	texts.clear();
+	if (texts) texts.clear();
 	if (s.bom) d.append("\xEF\xBB\xBF");
 	for (sz i = 0; i < s.len(); i++)
 	{
@@ -120,7 +120,7 @@ fn String Fmt.emit(&self, List{String}* texts)
 		if (o.pieces.len)
 		{
 			// a string written as several literals, each after the first on a line of its own
-			texts.push(o.pieces[0]);
+			if (texts) texts.push(o.pieces[0]);
 			d.append(o.pieces[0]);
 			foreach (p : o.pieces[1..])
 			{
@@ -130,7 +130,7 @@ fn String Fmt.emit(&self, List{String}* texts)
 			}
 			continue;
 		}
-		texts.push(text);
+		if (texts) texts.push(text);
 		d.append(text);
 	}
 	sz last = s.len() - 1;
@@ -154,6 +154,10 @@ fn String Fmt.convert_eol(&self, String gap)
 	return self.cfg.end_of_line == LF ? lf : lf.treplace("\n", "\r\n");
 }
 
+// for the tests (read only in a test build): verification fails at a token with this text, unless
+// the token is kept as written
+String verify_fails_at;
+
 <* Index of the first token that did not come back as written, or NO. *>
 fn sz Fmt.verify(&self, String output, List{String}* texts)
 {
@@ -166,6 +170,9 @@ fn sz Fmt.verify(&self, String output, List{String}* texts)
 	{
 		if (t.type == EOF) break;
 		if (k >= s.len()) return s.len() - 1;
+		$if env::TESTING:
+			if (verify_fails_at.len && t.text == verify_fails_at && !s.toks[k].keep) return k;
+		$endif
 		String[] pieces = self.out[k].pieces;
 		if (pieces.len)
 		{

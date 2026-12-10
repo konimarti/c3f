@@ -89,6 +89,7 @@ git clone --recurse-submodules https://github.com/konimarti/c3f && make -C c3f i
 c3f file.c3                # print the formatted file
 c3f -w src/                # format files and directories in place
 c3f --check src/           # list files that would change (exit 1 if any)
+c3f --verify -w src/       # also lex each result again and compare its tokens with the input
 c3f --diff src/            # show the changes as a unified diff
 c3f - < file.c3            # stdin → stdout (--stdin-filename for the config lookup)
 c3f --print-config file.c3 # the options in effect, and where they come from

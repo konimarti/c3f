@@ -12,6 +12,7 @@ struct Options
 	bool         help;
 	bool         version;
 	bool         git_hook;
+	bool         verify;
 	String       config;          // "" = search upward for .editorconfig
 	String       stdin_filename;  // with "-": the path for .editorconfig lookup and messages
 	List{String} sets;            // "key=value", applied after .editorconfig, in order
@@ -57,6 +58,7 @@ fn void? Options.parse(&self, String[] args)
 			case "-h": case "--help": self.help = true;
 			case "--version": self.version = true;
 			case "--git-hook": self.git_hook = true;
+			case "--verify": self.verify = true;
 			case "--stdin": self.stdin = true;      // the flags of the C3 VS Code extension
 			case "--stdout": stdout_flag = true;
 			case "--config": case "--set": case "--stdin-filename": case "--stdin-filepath": case "--exclude":
@@ -132,6 +134,8 @@ flags:
       --stdin, --stdout, --stdin-filepath <p>   the same as -, the default output and --stdin-filename
                            (for the C3 VS Code extension)
       --exclude <glob>     skip matching paths (repeatable)
+      --verify             lex each result again and compare it with the input, token by
+                           token; a place that differs is kept as written
       --git-hook           install a pre-commit hook in this git repository that rejects
                            commits with unformatted C3 files (an existing hook is kept)
   -h, --help               this help

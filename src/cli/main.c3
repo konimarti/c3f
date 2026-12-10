@@ -116,7 +116,7 @@ fn Status run_file(Options* opt, String path)
 *>
 fn Status run(Options* opt, String name, String src, Config* cfg)
 {
-	FormatResult r = c3f::format(tmem, src, cfg);
+	FormatResult r = c3f::format(tmem, src, cfg, opt.verify);
 	Status s = report(name, &r);
 	switch (opt.mode)
 	{

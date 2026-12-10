@@ -4,7 +4,7 @@ import c3f, std::collections::list, std::io;
 <* Tests run inside the runner's temporary scope; tmem results live until the test ends. *>
 fn String fmt_with(String src, Config* cfg)
 {
-	FormatResult r = c3f::format(tmem, src, cfg);
+	FormatResult r = c3f::format(tmem, src, cfg, verify: true);
 	return r.text;
 }
 
@@ -125,10 +125,10 @@ fn void damaged_code_is_kept() @test
 	check("fn void f()\n{\n    int a=1;\n    foo(  1,\n}\n", "fn void f()\n{\n\tint a = 1;\n\tfoo(  1,\n}\n");
 	// and says so: the note names the line of the bracket
 	Config d = c3f::defaults();
-	FormatResult r = c3f::format(tmem, "fn void f()\n{\n\tfoo(1,\n}\nfn void g() {}\n", &d);
+	FormatResult r = c3f::format(tmem, "fn void f()\n{\n\tfoo(1,\n}\nfn void g() {}\n", &d, verify: true);
 	assert(r.fallback);
 	assert(r.notes.len() == 1 && r.notes[0].line == 3);
-	r = c3f::format(tmem, "fn void f()\n{\n\tfoo(1);\n}\n", &d);
+	r = c3f::format(tmem, "fn void f()\n{\n\tfoo(1);\n}\n", &d, verify: true);
 	assert(!r.fallback);
 }
 
@@ -368,10 +368,10 @@ fn void question_marks_control_headers_and_crlf() @test
 	String src = "fn void f()\n{\n\tif (s - buf == 1 && (y || p > 0 || flags_hash_value)) *s++ = 1;\n}\n";
 	check(src, "fn void f()\n{\n\tif (s - buf == 1\n\t\t&& (y || p > 0 || flags_hash_value)) *s++ = 1;\n}\n", &w);
 	// a '\r' that c3c would drop keeps the whole file
-	FormatResult r = c3f::format(tmem, "fn void f(){int x = 1; // c\rx = 2;}\n", &d);
+	FormatResult r = c3f::format(tmem, "fn void f(){int x = 1; // c\rx = 2;}\n", &d, verify: true);
 	assert(r.fallback && !r.changed && r.notes.len() == 1);
 	// notes are made once, about the input, even when wrapping runs again
-	r = c3f::format(tmem, "fn void f()\n{\n\tint x = (1;\n}\n", &w);
+	r = c3f::format(tmem, "fn void f()\n{\n\tint x = (1;\n}\n", &w, verify: true);
 	assert(r.fallback && r.notes.len() == 1 && r.notes[0].line == 3);
 	// a stray closer keeps only the span around it
 	check("fn void f()\n{\n\tint x = 3 ];\n}\nfn void g(){int z=3;}\n", "fn void f()\n{\n\tint x = 3 ];\n}\nfn void g() {int z = 3;}\n", &d);

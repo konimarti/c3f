@@ -19,6 +19,7 @@ fn void write_keeps_place_and_exits_ok() @test
 	assert(@ok(cfg.set("c3f_style", "stdlib")));
 	cli::Options opt;
 	opt.mode = WRITE;
+	opt.verify = true;
 	assert(cli::run(&opt, path, BROKEN, &cfg) == cli::Status.OK);
 	String got = (String)file::load_temp(path)!!;
 	// the formatted part and the rest kept as written

@@ -12,6 +12,7 @@ struct FormatResult
 	String         text;
 	bool           changed;
 	bool           fallback;   // a place could not be formatted safely and was kept as written
+	sz             verified;   // how many results were lexed again and compared (`verify`)
 	List{Note}     notes;
 }
 
@@ -28,10 +29,11 @@ const int MAX_ATTEMPTS = 8;
 const int WRAP_PASSES = 3;
 
 <*
- Format C3 source. The result is checked by lexing it again and comparing it with the input.
+ Format C3 source.
  @param a : "allocator for the result"
+ @param verify : "lex the result again, compare it with the input token by token and keep what differs as written"
 *>
-fn FormatResult format(Allocator a, String input, Config* cfg) => @pool()
+fn FormatResult format(Allocator a, String input, Config* cfg, bool verify = false) => @pool()
 {
 	FormatResult r;
 	r.notes.init(a);
@@ -47,19 +49,19 @@ fn FormatResult format(Allocator a, String input, Config* cfg) => @pool()
 	}
 	Config settled = *cfg;
 	settled.finish();
-	String text = format_pass(&r, a, input, &settled);
+	String text = format_pass(&r, a, input, &settled, verify);
 	r.text = text.copy(a);
 	r.changed = r.text != input;
 	return r;
 }
 
-fn String format_pass(FormatResult* r, Allocator a, String input, Config* settled) @local
+fn String format_pass(FormatResult* r, Allocator a, String input, Config* settled, bool verify) @local
 {
 	bool wraps = settled.line_breaks != KEEP && settled.max_line_length != 0;
 	WrapMemo memo;
 	if (wraps) memo.init();
 	defer if (wraps) memo.free();
-	String first = format_text(input, settled, r, a, wraps ? &memo : null);
+	String first = format_text(input, settled, r, a, wraps ? &memo : null, verify);
 	String text = first;
 	// `wrap_rewrite`: a body that cannot move to the next line without braces gets them (and the statement is
 	// joined again); the next pass lays it out
@@ -69,7 +71,7 @@ fn String format_pass(FormatResult* r, Allocator a, String input, Config* settle
 	// (if the first pass wrapped nothing, the text is formatted as without wrapping: one run is enough)
 	if (wraps && (memo.wrapped || text != first))
 	{
-		// the notes are about the input; a later pass that cannot be verified is not used
+		// the notes are about the input; a later pass that fails verification is not used
 		FormatResult later;
 		later.notes.tinit();
 		// (the lines a split string adds can move what was wrapped before: one more pass)
@@ -78,7 +80,7 @@ fn String format_pass(FormatResult* r, Allocator a, String input, Config* settle
 		for (int pass = 1; pass < passes; pass++)
 		{
 			memo.wrapped = 0;
-			String again = format_text(text, settled, &later, tmem, &memo, attempts: 1, sort: false);   // (sorted by the first pass)
+			String again = format_text(text, settled, &later, tmem, &memo, verify, attempts: 1, sort: false);   // (sorted by the first pass)
 			if (again == text)
 			{
 				// (braces that were not laid out: the pass failed)
@@ -89,12 +91,13 @@ fn String format_pass(FormatResult* r, Allocator a, String input, Config* settle
 			unlaid = false;
 			if (!memo.wrapped) break;   // (it may still have re-indented what was wrapped before)
 		}
+		r.verified += later.verified;
 	}
 	return text;
 }
 
-<* Format once; a place whose result cannot be verified is kept as written and the rest is tried again. *>
-fn String format_text(String original, Config* cfg, FormatResult* r, Allocator a, WrapMemo* memo, int attempts = MAX_ATTEMPTS, bool sort = true) @local
+<* Format once; with `verify`, a place whose result differs from the input is kept as written and the rest is tried again. *>
+fn String format_text(String original, Config* cfg, FormatResult* r, Allocator a, WrapMemo* memo, bool verify, int attempts = MAX_ATTEMPTS, bool sort = true) @local
 {
 	String input = original;
 	if (sort && cfg.sort_imports != OFF)
@@ -133,7 +136,9 @@ fn String format_text(String original, Config* cfg, FormatResult* r, Allocator a
 		f.wrap();
 		f.align();
 		f.split_strings();
-		String output = f.emit(&texts);
+		String output = f.emit(verify ? &texts : null);
+		if (!verify) return output;
+		r.verified++;
 		sz bad = f.verify(output, &texts);
 		if (bad == NO) return output;
 		if (attempt == attempts)

@@ -81,13 +81,13 @@ fn void check_golden(String file, List{String}* failures) @local
 	usz want_start = line_end(text, sep_start) + 1;
 	String want = want_start <= text.len ? text[want_start:text.len - want_start] : "";
 
-	String got = c3f::format(tmem, input, &cfg).text;
+	String got = c3f::format(tmem, input, &cfg, verify: true).text;
 	if (got != want)
 	{
 		failures.push(report(file, text, want_start, want, got, "output differs from the expected text"));
 		return;
 	}
-	String again = c3f::format(tmem, got, &cfg).text;
+	String again = c3f::format(tmem, got, &cfg, verify: true).text;
 	if (again != got)
 	{
 		failures.push(report(file, text, want_start, got, again, "formatting the output again changes it"));

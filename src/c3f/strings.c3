@@ -304,7 +304,8 @@ fn void Fmt.split_strings(&self)
 			sz tail = self.end_col(e) - self.end_col(t);
 			sz room = c.max_line_length - 2;
 			List{String} pieces = plan_split(s.toks[t].text, room - start, room - self.indent_width(ind), tail, tw);
-			if (pieces.len() < 2) continue;
+			// (never written unless they stand for the same bytes as the string)
+			if (pieces.len() < 2 || !same_value(s.toks[t].text, pieces.array_view())) continue;
 			Out* o = &self.out[t];
 			o.pieces = mem::talloc_array(String, pieces.len());
 			foreach (n, p : pieces) o.pieces[n] = p;

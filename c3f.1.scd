@@ -11,9 +11,9 @@ C3F(1)
 
 # DESCRIPTION
 
-*c3f* formats C3 source files and checks every result by lexing it again and comparing it,
-token by token, with the input. A place it cannot verify, or that is unbalanced (a bracket
-still being typed), is kept as written, so it is safe to run on a file while editing it.
+*c3f* formats C3 source files. A place that is unbalanced (a bracket still being typed) is
+kept as written, so it is safe to run on a file while editing it. With *--verify*, every
+result is also lexed again and compared, token by token, with the input.
 
 A bracket that is never closed, and a raw string (backtick) or doc comment that is never
 terminated, damage the file from there on. c3f picks it up again at the next line that
@@ -68,6 +68,13 @@ The code between the comments *// c3f off* and *// c3f on* is left untouched. A 
 	Skip matching paths; repeatable. A glob is matched against the path below the directory
 	given, and against each part of it that starts after a _/_: _gen/\*_ skips
 	_src/gen/a.c3_ as well.
+
+*--verify*
+	Lex each result again and compare it with the input, token by token. A place that
+	differs is kept as written and the file is formatted again; it is a note on standard
+	error (*could not be formatted safely*), and counts as a kept place for the exit status.
+	Without this flag the result is written as produced. (Sorted imports, and the split
+	strings and added braces of *wrap_rewrite*, are always checked before they are used.)
 
 *--git-hook*
 	Install a pre-commit hook in this git repository that rejects commits with unformatted
