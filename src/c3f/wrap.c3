@@ -890,7 +890,7 @@ fn void Fmt.apply_breaks(&self, Wrap* w, List{bool}* breaks)
 	{
 		if ((*breaks)[k - a]) continue;
 		String gap = s.gap(k);
-		self.out[k].spacing = gap.contains("\n") ? self.joined_spacing(k) : self.apply(k, s.space_rule(k, self.cfg), gap);
+		self.out[k].spacing = s.gap_breaks(k) ? self.joined_spacing(k) : self.apply(k, s.space_rule(k, self.cfg), gap);
 	}
 	// line starts moved: recompute which line each token is on
 	for (sz k = a; k <= b; k++) self.out[k].line_tok = k == a || self.out[k].nl > 0 ? k : self.out[k - 1].line_tok;

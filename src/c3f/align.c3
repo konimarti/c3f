@@ -90,7 +90,7 @@ fn String Fmt.gap_text(&self, sz k) @inline => self.out[k].verbatim ? self.src.g
 fn bool Fmt.same_line_gap(&self, sz k)
 {
 	Out* o = &self.out[k];
-	return k > 0 && o.nl == 0 && !o.verbatim && !self.src.gap(k).contains("\n");
+	return k > 0 && o.nl == 0 && !o.verbatim && !self.src.gap_breaks(k);
 }
 
 <*

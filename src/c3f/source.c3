@@ -234,6 +234,9 @@ fn String Src.gap(&self, sz i)
 	return self.text[from:to - from];
 }
 
+<* Does the gap before token i (not the first) hold a line break? (As the lexer counted, without reading it again.) *>
+fn bool Src.gap_breaks(&self, sz i) @inline => self.toks[i].src_nl > 0;
+
 <* Leading whitespace of a 1-based source line. *>
 fn String Src.line_indent(&self, sz line)
 {

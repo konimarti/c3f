@@ -782,7 +782,7 @@ fn void Fmt.space(&self, sz i)
 		o.spacing = "";     // `{}`
 		return;
 	}
-	if (gap.contains("\n"))
+	if (s.gap_breaks(i))
 	{
 		// a statement's ';' that was joined to the code before it has no space
 		bool semi = s.is_statement_semi(i);
@@ -799,7 +799,7 @@ fn void Fmt.space(&self, sz i)
 		o.spacing = spaces(c.trailing_comment_spaces);
 		return;
 	}
-	bool wide = gap.len >= 2 || gap.contains("\t");
+	bool wide = gap.len >= 2 || (gap.len == 1 && gap[0] == '\t');
 	if (wide && (comment ? c.align_comments != OFF : c.align != OFF))
 	{
 		o.anchor = true;
