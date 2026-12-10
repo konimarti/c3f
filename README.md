@@ -41,33 +41,37 @@ fn void main()
 
 ## How it compares
 
-The C3 standard library of c3c 0.8.6 (74faaa9, 365 files), each formatter with its default
-settings, and c3f once more wrapping at 120 columns (c3fmt's default limit). Both built from their
-git HEAD with `-O3`: c3f b357cb4, [c3fmt](https://github.com/lmichaudel/c3fmt) a53fe85 (v0.3.5).
-4 cores (AMD EPYC 9355P).
+The standard library of the c3c 0.8.6 release (366 files, checked with its 1,949 unit tests), each
+formatter with its default settings, and c3f once more wrapping at 120 columns (c3fmt's default
+limit; c3ls's is 150).
+c3f 854bf4a, [c3fmt](https://github.com/lmichaudel/c3fmt) v0.3.6 (513a6e5) and
+[c3ls](https://github.com/c3lang/c3ls) 1.4.15 (e4e43df), all built with c3c 0.8.7 at `-O3`.
+8 cores (AMD EPYC 9355P).
 
-| | c3f | c3f, 120 columns | c3fmt |
-|---|---|---|---|
-| Time (median of 5 runs) | 0.14 s | 0.37 s | 3.05 s ¹ |
-| Peak memory | 13 MB | 19 MB | 29 MB |
-| Lines changed | 1,845 | 2,906 | 14,122 |
-| Lines over 120 columns left (1,331 before) | 1,331 | 315 ² | 503 |
-| Files whose code changed ³ | 0 | 0 | 9 |
-| Files that change again on a second run | 0 | 0 | 31 |
-| ... and still on a third run | 0 | 0 | 5 |
-| c3c's unit tests (1,878) still pass afterwards | yes | yes | yes |
-| Formats a file with a syntax error (e.g. while typing) | yes | yes | no ⁴ |
+| | c3f | c3f, 120 columns | c3fmt | c3ls |
+|---|---|---|---|---|
+| Time (median of 5 runs) | 0.19 s | 0.41 s | 3.01 s ¹ ² | 0.20 s ² |
+| Peak memory | 13 MB | 23 MB | 40 MB | 14 MB |
+| Lines changed | 2,975 | 4,010 | 13,432 | 13,860 |
+| Lines over 120 columns left (1,336 before) | 1,327 | 302 ³ | 496 | 1,259 |
+| Files whose code changed ⁴ | 0 | 0 | 9 | 7 |
+| Files that change again on a second run | 0 | 0 | 13 | 0 |
+| ... and still on a third run | 0 | 0 | 5 | 0 |
+| c3c's unit tests (1,949) still pass afterwards | yes | yes | yes | yes |
+| Formats a file with a syntax error (e.g. while typing) | yes | yes | no ⁵ | no ⁵ |
+| Configurable options | 36 | 36 | 13 | 14 |
 
 ¹ The same when pinned to one core.<br>
-² Mostly comments, contract text and long strings; also one-line blocks, aligned rows and lines with several statements.<br>
-³ Differences that remain after removing all whitespace from both files.<br>
-⁴ Test file: an unclosed `(` in an `if`. c3fmt leaves a file as it is and reports
-`SOURCE_CODE_CONTAINS_ERROR` (exit status 0); from stdin, as editors call it, it stops with
-that error unhandled (exit status 132). c3f formats up to the `(`, keeps the damaged part as written (up to the next top-level
-declaration) and names the line on stderr.
+² Exit status 1: a valid file is reported as a syntax error and left as written (c3fmt:
+`libc/libc.c3`, c3ls: `io/formatter_private.c3`).<br>
+³ Mostly comments, contract text and long strings.<br>
+⁴ Differences that remain after removing all whitespace.<br>
+⁵ An unclosed `(` in an `if`: c3fmt and c3ls leave the file as it is (exit status 1; from stdin,
+no output). c3f formats it and keeps the damaged part as written up to the next top-level
+declaration.
 
 To run the comparison yourself:
-`tools/bench.py --c3fmt <path to c3fmt>` (`--help` for the options).
+`tools/bench.py --c3fmt <path to c3fmt> --c3ls <path to c3ls>` (`--help` for the options).
 
 ## Install
 
