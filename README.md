@@ -41,34 +41,35 @@ fn void main()
 
 ## How it compares
 
-The standard library of the c3c 0.8.6 release (366 files, checked with its 1,949 unit tests), each
-formatter with its default settings, and c3f once more wrapping at 120 columns (c3fmt's default
-limit; c3ls's is 150).
-c3f 854bf4a, [c3fmt](https://github.com/lmichaudel/c3fmt) v0.3.6 (513a6e5) and
+The standard library of the c3c 0.8.6 release (366 files, checked with its 1,949 unit tests). Each
+formatter runs with its defaults except for the line limit: c3f once more wrapping at 150 columns,
+c3fmt with `max_line_length: 150`, c3ls at its default of 150.
+c3f c6a00a7, [c3fmt](https://github.com/lmichaudel/c3fmt) v0.3.6 (513a6e5) and
 [c3ls](https://github.com/c3lang/c3ls) 1.4.15 (e4e43df), all built with c3c 0.8.7 at `-O3`.
 8 cores (AMD EPYC 9355P).
 
-| | c3f | c3f, 120 columns | c3fmt | c3ls |
+| | c3f | c3f, 150 columns | c3fmt | c3ls |
 |---|---|---|---|---|
-| Time (median of 5 runs) | 0.19 s | 0.41 s | 3.01 s ¹ ² | 0.20 s ² |
-| Peak memory | 13 MB | 23 MB | 40 MB | 14 MB |
-| Lines changed | 2,975 | 4,010 | 13,432 | 13,860 |
-| Lines over 120 columns left (1,336 before) | 1,327 | 302 ³ | 496 | 1,259 |
-| Files whose code changed ⁴ | 0 | 0 | 9 | 7 |
-| Files that change again on a second run | 0 | 0 | 13 | 0 |
-| ... and still on a third run | 0 | 0 | 5 | 0 |
+| Time (median of 5 runs) | 0.16 s ¹ | 0.19 s ¹ | 2.94 s ² ³ | 0.19 s ³ |
+| Peak memory | 10 MB | 16 MB | 38 MB | 14 MB |
+| Lines changed | 2,975 | 3,478 | 13,089 | 13,860 |
+| Lines over 150 columns left (548 before) | 547 | 38 ⁴ | 285 | 12 |
+| Files whose code changed ⁵ | 0 | 0 | 9 | 7 |
+| Files that change again on a second run | 0 | 0 | 7 | 0 |
+| ... and still on a third run | 0 | 0 | 4 | 0 |
 | c3c's unit tests (1,949) still pass afterwards | yes | yes | yes | yes |
-| Formats a file with a syntax error (e.g. while typing) | yes | yes | no ⁵ | no ⁵ |
+| Formats a file with a syntax error (e.g. while typing) | yes | yes | no ⁶ | no ⁶ |
 | Configurable options | 36 | 36 | 13 | 14 |
 
-¹ The same when pinned to one core.<br>
-² Exit status 1: a valid file is reported as a syntax error and left as written (c3fmt:
+¹ Without `--verify`; with it: 0.18 s / 0.22 s.<br>
+² The same when pinned to one core.<br>
+³ Exit status 1: a valid file is reported as a syntax error and left as written (c3fmt:
 `libc/libc.c3`, c3ls: `io/formatter_private.c3`).<br>
-³ Mostly comments, contract text and long strings.<br>
-⁴ Differences that remain after removing all whitespace.<br>
-⁵ An unclosed `(` in an `if`: c3fmt and c3ls leave the file as it is (exit status 1; from stdin,
-no output). c3f formats it and keeps the damaged part as written up to the next top-level
-declaration.
+⁴ 21 are contract text, 12 one-line structs and blocks, 5 have a long comment or string.<br>
+⁵ Differences that remain after removing all whitespace.<br>
+⁶ An unclosed `(` in an `if`: c3fmt and c3ls leave the file as it is (exit status 1; from stdin,
+no output, and c3fmt crashes). c3f formats it and keeps the damaged part as written up to the next
+top-level declaration.
 
 To run the comparison yourself:
 `tools/bench.py --c3fmt <path to c3fmt> --c3ls <path to c3ls>` (`--help` for the options).
