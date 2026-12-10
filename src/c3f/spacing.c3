@@ -347,11 +347,27 @@ fn bool Src.type_star_uncached(&self, sz s)
 	}
 }
 
-fn bool is_operator_text(String t)
+<* Is the token written with operator characters only (`+=`, `->`, `?`, `::`)? *>
+fn bool is_operator(Tok* t)
 {
-	if (t.len == 0) return false;
-	foreach (c : t) if (!is_op_char(c)) return false;
-	return true;
+	switch (t.type)
+	{
+		case AMP: case BIT_OR: case BIT_XOR: case BIT_NOT: case BANG: case PLUS: case MINUS: case STAR: case DIV: case MOD:
+		case QUESTION: case QUESTQUEST: case ELVIS: case BANGBANG: case SHR_OP: case SHL_OP: case PLUSPLUS: case MINUSMINUS:
+		case CT_CONCAT_OP: case CT_TERNARY:
+		case EQ: case SHR_ASSIGN: case SHL_ASSIGN: case PLUS_ASSIGN: case MINUS_ASSIGN: case MULT_ASSIGN: case DIV_ASSIGN:
+		case MOD_ASSIGN: case BIT_AND_ASSIGN: case BIT_XOR_ASSIGN: case BIT_OR_ASSIGN: case CT_CONCAT_ASSIGN:
+		case LESS: case GREATER: case AND: case OR: case LESS_EQ: case GREATER_EQ: case EQEQ: case NOT_EQUAL: case CT_AND_OP:
+		case CT_OR_OP:
+		case COLON: case SCOPE: case DOT: case DOTDOT: case ELLIPSIS: case ARROW: case IMPLIES:
+			return true;
+		// `//`, `/**/`, `<**>` and what the lexer does not know can be made of the same characters
+		case INVALID: case CONTRACT: case LINE_COMMENT: case BLOCK_COMMENT:
+			foreach (c : t.text) if (!is_op_char(c)) return false;
+			return t.text.len > 0;
+		default:
+			return false;
+	}
 }
 
 fn bool Src.same_line(&self, sz i) @inline => i > 0 && i < self.len() && self.toks[i].nl == 0;
@@ -421,8 +437,8 @@ fn Space Src.space_rule(&self, sz i, Config* cfg)
 	if (rule == KEEP) return KEEP;
 	// the other side of the operator next to this gap: when it disagrees, the operator is looked at as a whole
 	Space side;
-	if (is_operator_text(self.toks[i].text) && self.same_line(i + 1) && self.lopsided_operator(i, true, rule, cfg, &side)) return side;
-	if (is_operator_text(self.toks[i - 1].text) && self.same_line(i - 1) && self.lopsided_operator(i - 1, false, rule, cfg, &side)) return side;
+	if (is_operator(&self.toks[i]) && self.same_line(i + 1) && self.lopsided_operator(i, true, rule, cfg, &side)) return side;
+	if (is_operator(&self.toks[i - 1]) && self.same_line(i - 1) && self.lopsided_operator(i - 1, false, rule, cfg, &side)) return side;
 	return rule;
 }
 
@@ -501,7 +517,7 @@ fn bool Src.is_unary(&self, sz o)
 			// after a binary `*` (`a * -b`) or a prefix one (`*-p`), not after a pointer type
 			return self.is_binary(pi) || (!self.is_type_star(pi) && self.is_unary(pi));
 		default:
-			return is_operator_text(p.text);
+			return is_operator(p);
 	}
 }
 
