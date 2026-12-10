@@ -70,6 +70,7 @@ fn void Fmt.breaks(&self)
 {
 	Src* s = self.src;
 	self.ct_before.clear();
+	self.ct_before.reserve(s.len() + 1);
 	sz starts = 0;
 	for (sz k = 0; k < s.len(); k++)
 	{
@@ -79,6 +80,7 @@ fn void Fmt.breaks(&self)
 	self.ct_before.push(starts);
 	Config* c = self.cfg;
 	self.out.clear();
+	self.out.reserve(s.len());
 	// every attempt starts from the source's line breaks (wrapping changes Tok.nl)
 	foreach (&t : s.toks) t.nl = t.src_nl;
 	for (sz i = 0; i < s.len(); i++) self.out.push({ .nl = i == 0 ? 0 : s.toks[i].nl });

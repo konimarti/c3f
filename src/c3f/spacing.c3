@@ -169,7 +169,7 @@ fn bool Src.is_cast_close(&self, sz r)
 
 fn void Src.init_memo(&self)
 {
-	self.memo.tinit();
+	self.memo.tinit(self.len());
 	for (sz k = 0; k < self.len(); k++) self.memo.push(0);
 }
 

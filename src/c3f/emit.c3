@@ -98,7 +98,7 @@ fn String Fmt.emit(&self, List{String}* texts, List{Cut}* cuts)
 {
 	Src* s = self.src;
 	DString d;
-	d.tinit();
+	d.tinit(s.text.len + s.text.len / 8 + 64);
 	if (texts) texts.clear();
 	if (s.bom) d.append("\xEF\xBB\xBF");
 	sz next_cut;

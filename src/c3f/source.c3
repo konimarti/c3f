@@ -101,6 +101,10 @@ fn void Src.init(&self, String text)
 		text = text[3..];
 	}
 	self.text = text;
+	// sized once instead of grown (growing copies them each time): a token and its gap are rarely
+	// under 5 bytes on average, a line rarely under 20
+	self.toks.reserve(text.len / 5 + 16);
+	self.line_start.reserve(text.len / 20 + 16);
 	self.line_start.push(0);
 	foreach (i, c : text)
 	{

@@ -112,9 +112,9 @@ fn void Fmt.align(&self)
 	Src* s = self.src;
 	sz tw = self.cfg.tab_width;
 	List{sz} src_col;
-	src_col.tinit();
+	src_col.tinit(s.len());
 	List{sz} src_prev_end;
-	src_prev_end.tinit();
+	src_prev_end.tinit(s.len());
 	s.columns(tw, &src_col, &src_prev_end);
 	HashMap{ulong, sz} at;   // (line, source column) → token after a same-line gap
 	at.tinit();
@@ -130,12 +130,12 @@ fn void Fmt.align(&self)
 	// left columns first, so that the prefix of a later column is final
 	sort::mergesort(&anchors, fn int(Anchor x, Anchor y) => (int)(x.col - y.col));
 	// output columns, kept up to date as gaps change
-	self.after.tinit();
+	self.after.tinit(s.len());
 	for (sz i = 0; i < s.len(); i++) self.after.push(0);
 	for (sz i = 0; i < s.len(); i++) if (self.out[i].line_tok == i) self.measure_line(i);
 	defer self.after.clear();
 	List{bool} done;
-	done.tinit();
+	done.tinit(s.len());
 	for (sz i = 0; i < s.len(); i++) done.push(false);
 	List{sz} group;
 	group.tinit();
