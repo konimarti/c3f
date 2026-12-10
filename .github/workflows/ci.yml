@@ -54,7 +54,7 @@ jobs:
         run: c3c test
 
       - name: c3f's own sources are formatted
-        run: build/c3f --check src test tools
+        run: build/c3f --verify --check src test tools
 
       # the standard library of the c3c release: formatted with nothing kept as written
       # (exit 0, not 3), and a second run changes nothing
