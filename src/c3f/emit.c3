@@ -90,17 +90,23 @@ fn void Fmt.newlines(&self, DString* d, sz count, sz after)
 	}
 }
 
-<* Write the result; `texts`, unless null, receives each token's text as written (for verification). *>
-fn String Fmt.emit(&self, List{String}* texts)
+<*
+ Write the result; `texts`, unless null, receives each token's text as written (for verification),
+ and `cuts` the offsets of the places it names.
+*>
+fn String Fmt.emit(&self, List{String}* texts, List{Cut}* cuts)
 {
 	Src* s = self.src;
 	DString d;
 	d.tinit();
 	if (texts) texts.clear();
 	if (s.bom) d.append("\xEF\xBB\xBF");
+	sz next_cut;
 	for (sz i = 0; i < s.len(); i++)
 	{
 		Out* o = &self.out[i];
+		Cut* cut = next_cut < cuts.len() && (*cuts)[next_cut].tok == i ? &(*cuts)[next_cut++] : null;
+		if (cut) cut.end = d.len();
 		switch
 		{
 			case o.verbatim:
@@ -114,6 +120,7 @@ fn String Fmt.emit(&self, List{String}* texts)
 				d.append(self.indent_text(o.indent));
 			default: d.append(o.spacing);
 		}
+		if (cut) cut.start = d.len();
 		String text = self.token_text(i);
 		// the line breaks inside a comment follow end_of_line too (a string's are its value)
 		if (is_comment_type(s.toks[i].type)) text = self.convert_eol(text);

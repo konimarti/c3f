@@ -28,6 +28,8 @@ fn void free_note(Note n, Allocator a) @local => alloc::free(a, n.text.ptr);
 const int MAX_ATTEMPTS = 8;
 const int WRAP_PASSES = 3;
 
+faultdef UNVERIFIED;
+
 <*
  Format C3 source.
  @param a : "allocator for the result"
@@ -61,7 +63,9 @@ fn String format_pass(FormatResult* r, Allocator a, String input, Config* settle
 	WrapMemo memo;
 	if (wraps) memo.init();
 	defer if (wraps) memo.free();
-	String first = format_text(input, settled, r, a, wraps ? &memo : null, verify);
+	List{Part} parts;
+	parts.tinit();
+	String first = format_text(input, settled, r, a, wraps ? &memo : null, verify, parts: wraps ? &parts : null)!!;   // (never fails: it keeps places)
 	String text = first;
 	// `wrap_rewrite`: a body that cannot move to the next line without braces gets them (and the statement is
 	// joined again); the next pass lays it out
@@ -71,33 +75,93 @@ fn String format_pass(FormatResult* r, Allocator a, String input, Config* settle
 	// (if the first pass wrapped nothing, the text is formatted as without wrapping: one run is enough)
 	if (wraps && (memo.wrapped || text != first))
 	{
-		// the notes are about the input; a later pass that fails verification is not used
-		FormatResult later;
-		later.notes.tinit();
-		// (the lines a split string adds can move what was wrapped before: one more pass)
-		int passes = settled.line_breaks == WRAP_REWRITE ? WRAP_PASSES + 1 : WRAP_PASSES;
-		bool unlaid = text != first;
-		for (int pass = 1; pass < passes; pass++)
+		// the whole text as one part: when it cannot be cut, when braces were added, and when places are
+		// kept as written (a later pass does not keep them: it has to see the whole file)
+		bool whole = parts.len() == 0 || text != first || r.fallback;
+		if (whole)
 		{
-			memo.wrapped = 0;
-			String again = format_text(text, settled, &later, tmem, &memo, verify, attempts: 1, sort: false);   // (sorted by the first pass)
-			if (again == text)
-			{
-				// (braces that were not laid out: the pass failed)
-				if (unlaid) text = first;
-				break;
-			}
-			text = again;
-			unlaid = false;
-			if (!memo.wrapped) break;   // (it may still have re-indented what was wrapped before)
+			parts.clear();
+			parts.push({ .text = text, .dirty = true });
 		}
-		r.verified += later.verified;
+		bool braced = text != first;
+		// (the line endings are those of the file, which a part need not show)
+		sz eol = text.index_of_char('\n') ?? 0;
+		bool crlf = eol > 0 && text[eol - 1] == '\r';
+		if (later_passes(&parts, settled, &memo, r, verify, crlf))
+		{
+			text = join_parts(&parts);
+		}
+		else if (braced)
+		{
+			text = first;   // (braces that were not laid out: the pass failed)
+		}
 	}
 	return text;
 }
 
-<* Format once; with `verify`, a place whose result differs from the input is kept as written and the rest is tried again. *>
-fn String format_text(String original, Config* cfg, FormatResult* r, Allocator a, WrapMemo* memo, bool verify, int attempts = MAX_ATTEMPTS, bool sort = true) @local
+<*
+ Format the parts that changed again, until none does. False if the first of these passes
+ changed nothing or could not be verified; a later one that cannot is not used either.
+*>
+fn bool later_passes(List{Part}* parts, Config* settled, WrapMemo* memo, FormatResult* r, bool verify, bool crlf) @local
+{
+	// the notes are about the input; a later pass that fails verification is not used
+	FormatResult later;
+	later.notes.tinit();
+	// only the last part ends the file
+	Config inner = *settled;
+	inner.insert_final_newline = false;
+	// (the lines a split string adds can move what was wrapped before: one more pass)
+	int passes = settled.line_breaks == WRAP_REWRITE ? WRAP_PASSES + 1 : WRAP_PASSES;
+	bool any_change;
+	for (int pass = 1; pass < passes; pass++)
+	{
+		List{Part} next;
+		next.tinit();
+		bool changed;
+		foreach (n, p : *parts)
+		{
+			Part q = p;
+			q.dirty = false;
+			if (p.dirty)
+			{
+				memo.wrapped = 0;
+				Config* c = n + 1 == parts.len() ? settled : &inner;
+				String? again = format_text(p.text, c, &later, tmem, memo, verify, attempts: 1, sort: false, crlf: (int)crlf);   // (sorted by the first pass)
+				if (catch again)
+				{
+					changed = false;
+					next.clear();
+					break;
+				}
+				q.text = again;
+				q.dirty = again != p.text;
+				q.wraps = memo.wrapped > 0;
+				changed |= q.dirty;
+			}
+			next.push(q);
+		}
+		if (!changed) break;
+		any_change = true;
+		bool wrapped;
+		foreach (n, q : next)
+		{
+			(*parts)[n] = q;
+			wrapped |= q.wraps;
+		}
+		if (!wrapped) break;   // (it may still have re-indented what was wrapped before)
+	}
+	r.verified += later.verified;
+	return any_change;
+}
+
+<*
+ Format once; with `verify`, a place whose result differs from the input is kept as written and the rest
+ is tried again (UNVERIFIED: the one attempt allowed failed).
+ @param parts : "unless null, receives the result cut into parts that can be formatted again on their own"
+ @param crlf : "1 or 0 to say whether the file's lines end in CRLF; -1: as the text's first line does"
+*>
+fn String? format_text(String original, Config* cfg, FormatResult* r, Allocator a, WrapMemo* memo, bool verify, int attempts = MAX_ATTEMPTS, bool sort = true, List{Part}* parts = null, int crlf = -1) @local
 {
 	String input = original;
 	if (sort && cfg.sort_imports != OFF)
@@ -107,6 +171,7 @@ fn String format_text(String original, Config* cfg, FormatResult* r, Allocator a
 	}
 	Src s;
 	s.init(input);
+	if (crlf >= 0) s.crlf = crlf == 1;
 	if (s.len() == 0) return input.trim().len == 0 ? "" : input;
 	sort::mergesort(&s.unbalanced, fn int(Damage x, Damage y) => x.tok < y.tok ? -1 : x.tok > y.tok ? 1 : 0);
 	foreach (d : s.unbalanced)
@@ -129,6 +194,8 @@ fn String format_text(String original, Config* cfg, FormatResult* r, Allocator a
 	List{String} texts;
 	texts.tinit();
 	sz noted = r.notes.len();
+	List{Cut} cuts;
+	cuts.tinit();
 	for (int attempt = 1; ; attempt++)
 	{
 		f.breaks();
@@ -136,14 +203,23 @@ fn String format_text(String original, Config* cfg, FormatResult* r, Allocator a
 		f.wrap();
 		f.align();
 		f.split_strings();
-		String output = f.emit(verify ? &texts : null);
-		if (!verify) return output;
-		r.verified++;
-		sz bad = f.verify(output, &texts);
-		if (bad == NO) return output;
+		// (a damaged file is formatted as a whole)
+		if (parts && s.unbalanced.len() == 0) f.find_cuts(&cuts);
+		String output = f.emit(verify ? &texts : null, &cuts);
+		sz bad = NO;
+		if (verify)
+		{
+			r.verified++;
+			bad = f.verify(output, &texts);
+		}
+		if (bad == NO)
+		{
+			if (parts && cuts.len()) f.split_parts(output, &cuts, parts);
+			return output;
+		}
 		if (attempt == attempts)
 		{
-			if (attempts == 1) return original;   // a later pass: the input is a verified result already
+			if (attempts == 1) return UNVERIFIED~;   // a later pass: the input is a verified result already
 			// the places noted so far are part of the file, which is kept as a whole
 			while (r.notes.len() > noted) free_note(r.notes.pop()!!, a);
 			r.fallback = true;

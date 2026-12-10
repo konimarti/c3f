@@ -634,6 +634,7 @@ fn void WrapMemo.free(&self)
 <* Re-break the statements that need it (in `reflow`: every statement that spans lines). *>
 fn void Fmt.wrap(&self)
 {
+	self.wrapped_at.clear();
 	if (self.cfg.line_breaks == KEEP || self.cfg.max_line_length == 0) return;
 	Src* s = self.src;
 	sz a = 0;
@@ -652,6 +653,7 @@ fn void Fmt.wrap(&self)
 fn void Fmt.wrap_unit(&self, sz a, sz b)
 {
 	if (!self.wants_wrap(a, b)) return;
+	self.wrapped_at.push(a);   // (before the @pool: the list's memory is the caller's)
 	@pool()
 	{
 		Wrap w;

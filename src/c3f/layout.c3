@@ -50,6 +50,7 @@ struct Fmt
 	List{sz}    after;    // while aligning: output column after each token
 	List{sz}    ct_before; // ct_before[k]: the compile-time body starts (see is_ct_body_start) before token k
 	WrapMemo*   memo;     // breaks of statements wrapped before (null: none kept)
+	List{sz}    wrapped_at; // a token of each statement wrapped and each string split
 }
 
 fn void Fmt.init(&self, Src* src, Config* cfg)
@@ -58,6 +59,7 @@ fn void Fmt.init(&self, Src* src, Config* cfg)
 	self.out.tinit();
 	self.frames.tinit();
 	self.ct_before.tinit();
+	self.wrapped_at.tinit();
 }
 
 fn Tok* Fmt.tok(&self, sz i) @inline => &self.src.toks[i];

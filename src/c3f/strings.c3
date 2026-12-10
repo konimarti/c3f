@@ -311,6 +311,7 @@ fn void Fmt.split_strings(&self)
 			foreach (n, p : pieces) o.pieces[n] = p;
 			o.piece_indent = ind;
 			if (self.memo) self.memo.wrapped++;
+			self.wrapped_at.push(t);
 			break;
 		}
 	}
