@@ -11,10 +11,12 @@ At least one of --c3fmt and --c3ls is required.
 Example, with c3c's unit tests (test/unit of a c3c checkout) as an extra check:
     tools/bench.py --c3fmt ../c3fmt/build/c3fmt --c3ls ../c3ls/build/c3ls --unit ../c3c/test/unit
 
-Each formatter, in its default settings, formats a fresh copy of the corpus in
-place (c3f also a second time with wrapping at 120 columns). The default corpus
-is the standard library of the c3c on PATH (`c3c --version`, "Installed
-directory" + lib/std). Build all tools with -O3 first.
+Each formatter formats a fresh copy of the corpus in place. All columns that wrap
+use one line limit, 150 columns: c3f runs in its default settings and a second
+time with wrapping at that limit, c3fmt gets a config file that sets only
+max_line_length, and c3ls runs in its default settings, whose limit is 150. The
+default corpus is the standard library of the c3c on PATH (`c3c --version`,
+"Installed directory" + lib/std). Build all tools with -O3 first.
 
 Measured:
   time, memory   median wall time of --runs runs and the highest peak RSS
@@ -22,7 +24,7 @@ Measured:
                  † means the tool exited with a status other than 0; what it
                  wrote to stderr (the files it reported) is printed
   lines changed  lines of the input that were changed or removed
-  long lines     lines over 120 columns (tab = 4) before and after
+  long lines     lines over 150 columns (tab = 4) before and after
   code changed   files whose text differs once all whitespace is removed
   second run     files that change again when the tool formats its own output
   third run      the same for a third run
@@ -41,6 +43,8 @@ import subprocess
 import sys
 import tempfile
 
+# The line limit of every formatter that wraps (the default of c3ls).
+LINE_LIMIT = 150
 SYNTAX_ERROR = "module foo;\nfn void main()\n{\n  int x=1;\n  if (x>0 {\n    x+=2;\n  }\n}\n"
 WHITESPACE = re.compile(rb"\s+")
 # The keys in the table under "Available Options" in c3fmt's README (v0.3.6).
@@ -72,7 +76,7 @@ def read(path):
 def long_lines(root):
     return sum(1 for f in c3_files(root)
                for line in read(os.path.join(root, f)).decode("utf-8", "replace").split("\n")
-               if len(line.expandtabs(4)) > 120)
+               if len(line.expandtabs(4)) > LINE_LIMIT)
 
 
 def changed_files(a, b):
@@ -138,33 +142,37 @@ def main():
 
     c3f = os.path.abspath(args.c3f)
     corpus = os.path.abspath(args.corpus or default_corpus())
+    wrapping = f"c3f, {LINE_LIMIT} columns"
+    wrap = [c3f, "--config", "/dev/null", "--set", f"max_line_length={LINE_LIMIT}", "--set", "c3f_line_breaks=wrap"]
     tools = {
         "c3f": [c3f, "--config", "/dev/null", "-w", "."],
-        "c3f, 120 columns": [c3f, "--config", "/dev/null", "--set", "max_line_length=120",
-                             "--set", "c3f_line_breaks=wrap", "-w", "."],
+        wrapping: wrap + ["-w", "."],
     }
     stdin_cmd = {
         "c3f": [c3f, "--config", "/dev/null", "-"],
-        "c3f, 120 columns": [c3f, "--config", "/dev/null", "--set", "max_line_length=120",
-                             "--set", "c3f_line_breaks=wrap", "-"],
+        wrapping: wrap + ["-"],
     }
     options = {"c3f": c3f_options()}
-    options["c3f, 120 columns"] = options["c3f"]
+    options[wrapping] = options["c3f"]
+    work = os.path.abspath(args.keep or tempfile.mkdtemp(prefix="c3f-bench-"))
+    os.makedirs(work, exist_ok=True)
     if args.c3fmt:
         c3fmt = os.path.abspath(args.c3fmt)
-        tools["c3fmt"] = [c3fmt, "--default", "--in-place", "."]
-        stdin_cmd["c3fmt"] = [c3fmt, "--default", "--stdin", "--stdout"]
+        # the other keys keep their defaults (--default would ignore the file)
+        config = os.path.join(work, "c3fmt-config")
+        with open(config, "w", encoding="utf-8") as f:
+            f.write(f"max_line_length: {LINE_LIMIT}\n")
+        tools["c3fmt"] = [c3fmt, f"--config={config}", "--in-place", "."]
+        stdin_cmd["c3fmt"] = [c3fmt, f"--config={config}", "--stdin", "--stdout"]
         options["c3fmt"] = C3FMT_OPTIONS
     if args.c3ls:
         c3ls = os.path.abspath(args.c3ls)
         tools["c3ls"] = [c3ls, "--format", "--default", "--in-place", "."]
         stdin_cmd["c3ls"] = [c3ls, "--format", "--default", "--stdin", "--stdout"]
         options["c3ls"] = C3LS_OPTIONS
-    work = args.keep or tempfile.mkdtemp(prefix="c3f-bench-")
-    os.makedirs(work, exist_ok=True)
     files = c3_files(corpus)
     long_before = long_lines(corpus)
-    print(f"corpus {corpus}: {len(files)} files, {long_before} lines over 120 columns, {os.cpu_count()} CPUs",
+    print(f"corpus {corpus}: {len(files)} files, {long_before} lines over {LINE_LIMIT} columns, {os.cpu_count()} CPUs",
           file=sys.stderr)
 
     rows = {}
@@ -219,7 +227,7 @@ def main():
         ("Time (median of %d runs)" % args.runs, "time"),
         ("Peak memory", "memory"),
         ("Lines changed", "lines"),
-        ("Lines over 120 columns left (%s before)" % f"{long_before:,}", "long"),
+        (f"Lines over {LINE_LIMIT} columns left ({long_before:,} before)", "long"),
         ("Files whose code changed (whitespace aside)", "code"),
         ("Files that change again on a second run", "second"),
         ("... and on a third run", "third"),
