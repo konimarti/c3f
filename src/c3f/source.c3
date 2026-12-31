@@ -81,7 +81,7 @@ fn bool is_base_type(TokenType t)
 	{
 		case VOID: case BOOL: case CHAR: case ICHAR: case SHORT: case USHORT: case INT: case UINT:
 		case LONG: case ULONG: case INT128: case UINT128: case FLOAT: case DOUBLE: case FLOAT16:
-		case BFLOAT: case FLOAT128: case IPTR: case UPTR: case ISZ: case USZ: case FAULT: case ANY:
+		case BFLOAT: case IPTR: case UPTR: case ISZ: case USZ: case FAULT: case ANY:
 		case TYPEID:
 			return true;
 		default:
